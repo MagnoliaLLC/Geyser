@@ -78,6 +78,9 @@ public class JavaLoginTranslator extends PacketTranslator<ClientboundLoginPacket
             // Remove extra hearts, hunger, etc.
             entity.resetAttributes();
             entity.resetMetadata();
+            // The new server's player starts out not sprinting: a sprint left over from the last server would keep
+            // the next sprint the client starts from being forwarded
+            session.setSprinting(false);
 
             // Reset inventories; just in case. Might resolve some issues where inventories get stuck?
             session.setInventoryHolder(null);
