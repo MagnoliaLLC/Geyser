@@ -166,6 +166,21 @@ public final class InputCache {
         return this.inputPacket.isJump();
     }
 
+    /**
+     * Runs the given action while the Java server sees the player as sneaking, then restores the previous input.
+     * If the player is already sneaking, the action is run as is.
+     */
+    public void sendWhileSneaking(Runnable action) {
+        if (this.inputPacket.isShift()) {
+            action.run();
+            return;
+        }
+
+        session.sendDownstreamGamePacket(this.inputPacket.withShift(true));
+        action.run();
+        session.sendDownstreamGamePacket(this.inputPacket);
+    }
+
     public void markPositionPacketSent() {
         this.ticksSinceLastMovePacket = 0;
     }
