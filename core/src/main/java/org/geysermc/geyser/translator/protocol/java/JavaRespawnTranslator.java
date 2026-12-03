@@ -26,6 +26,7 @@
 package org.geysermc.geyser.translator.protocol.java;
 
 import org.cloudburstmc.math.vector.Vector3f;
+import org.cloudburstmc.protocol.bedrock.data.entity.EntityFlag;
 import org.cloudburstmc.protocol.bedrock.packet.SetPlayerGameTypePacket;
 import org.geysermc.geyser.entity.attribute.GeyserAttributeType;
 import org.geysermc.geyser.entity.type.player.SessionPlayerEntity;
@@ -38,8 +39,10 @@ import org.geysermc.geyser.util.ChunkUtils;
 import org.geysermc.geyser.util.DimensionUtils;
 import org.geysermc.geyser.util.EntityUtils;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.player.PlayerSpawnInfo;
+import org.geysermc.mcprotocollib.protocol.data.game.entity.player.PlayerState;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.ClientboundRespawnPacket;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.ServerboundPlayerLoadedPacket;
+import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.player.ServerboundPlayerCommandPacket;
 
 @Translator(packet = ClientboundRespawnPacket.class)
 public class JavaRespawnTranslator extends PacketTranslator<ClientboundRespawnPacket> {
@@ -48,6 +51,10 @@ public class JavaRespawnTranslator extends PacketTranslator<ClientboundRespawnPa
     public void translate(GeyserSession session, ClientboundRespawnPacket packet) {
         SessionPlayerEntity entity = session.getPlayerEntity();
         PlayerSpawnInfo spawnInfo = packet.getCommonPlayerSpawnInfo();
+
+        // Read before the metadata and health are reset: the flag is the server's own view of the sprint
+        boolean sprinting = session.isSprinting() || entity.getFlag(EntityFlag.SPRINTING);
+        boolean died = !entity.isAlive();
 
         if (!packet.isKeepMetadata()) {
             entity.resetMetadata();
@@ -84,7 +91,8 @@ public class JavaRespawnTranslator extends PacketTranslator<ClientboundRespawnPa
         }
 
         JavaDimension newDimension = JavaRegistries.DIMENSION_TYPE.getOrThrow(session.javaRegistries(), spawnInfo.getDimension());
-        if (session.getDimensionType() != newDimension || !spawnInfo.getWorldName().equals(session.getWorldName())) {
+        boolean changedWorld = session.getDimensionType() != newDimension || !spawnInfo.getWorldName().equals(session.getWorldName());
+        if (changedWorld) {
             // Switching to a new world (based off the world name change or new dimension); send a fake dimension change
             if (session.getDimensionType().bedrockId() == newDimension.bedrockId()) {
                 int fakeDim = DimensionUtils.getTemporaryDimension(session.getDimensionType().bedrockId(), newDimension.bedrockId());
@@ -98,5 +106,22 @@ public class JavaRespawnTranslator extends PacketTranslator<ClientboundRespawnPa
         }
 
         session.sendDownstreamGamePacket(ServerboundPlayerLoadedPacket.INSTANCE);
+
+        if (sprinting && (died || changedWorld)) {
+            stopSprinting(session, entity);
+        }
+    }
+
+    /**
+     * Stops the sprint the server carries through a respawn. The Bedrock client is no longer sprinting once it has died or changed
+     * dimension, but the server keeps the player sprinting (Paper reuses the player on a respawn), and it drops a stop that arrives
+     * before the client has loaded. The sprint's speed modifier then stays in the movement speed the client is sent, so the player
+     * walks at sprint speed with a sprinting FOV until they sprint again; and while Geyser still thinks they sprint, a new sprint is
+     * never forwarded. Sent after {@link ServerboundPlayerLoadedPacket}, as the server ignores sprint commands until then.
+     * Fixes https://github.com/GeyserMC/Geyser/issues/6800 and https://github.com/GeyserMC/Geyser/issues/6903
+     */
+    private static void stopSprinting(GeyserSession session, SessionPlayerEntity entity) {
+        session.setSprinting(false);
+        session.sendDownstreamGamePacket(new ServerboundPlayerCommandPacket(entity.javaId(), PlayerState.STOP_SPRINTING));
     }
 }

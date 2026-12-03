@@ -543,6 +543,23 @@ public class SessionPlayerEntity extends PlayerEntity {
         session.sendUpstreamPacket(attributesPacket);
     }
 
+    /**
+     * Sends the client every attribute it should have, as it forgets them when it respawns or changes dimension.
+     * <p>
+     * Movement speed is always among them, Java's default when the server never sent one: it syncs only the attributes it holds
+     * and, on forks such as Leaf, only those that were modified. A client left without a movement speed walks at its own default,
+     * far faster than Java's, with a sprinting FOV, until it is sent one.
+     * Fixes https://github.com/GeyserMC/Geyser/issues/6927
+     */
+    public void resendAttributes() {
+        attributes.putIfAbsent(GeyserAttributeType.MOVEMENT_SPEED, GeyserAttributeType.MOVEMENT_SPEED.getAttribute());
+
+        UpdateAttributesPacket attributesPacket = new UpdateAttributesPacket();
+        attributesPacket.setRuntimeEntityId(geyserId);
+        attributesPacket.getAttributes().addAll(attributes.values());
+        session.sendUpstreamPacket(attributesPacket);
+    }
+
     public void resetAir() {
         this.setAirSupply(getMaxAir());
     }
