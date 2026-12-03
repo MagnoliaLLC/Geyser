@@ -327,7 +327,15 @@ public class BedrockInventoryTransactionTranslator extends PacketTranslator<Inve
                                 false,
                                 false,
                                 sequence);
-                        session.sendDownstreamGamePacket(blockPacket);
+                        // As of Java 26.3, axes, shovels and hoes don't transform blocks if the player has a shield in their offhand
+                        // and isn't sneaking, as Java reads the click as raising the shield. Bedrock raises shields by sneaking instead,
+                        // so send the click as a sneaking one - unless the block can be interacted with, which sneaking would skip.
+                        // Fix https://github.com/GeyserMC/Geyser/issues/6753
+                        if (shouldSneakToTransform(session, blockState)) {
+                            session.getInputCache().sendWhileSneaking(() -> session.sendDownstreamGamePacket(blockPacket));
+                        } else {
+                            session.sendDownstreamGamePacket(blockPacket);
+                        }
 
                         Item item = session.getPlayerInventory().getItemInHand().asItem();
                         if (packet.getItemInHand() != null) {
@@ -651,19 +659,35 @@ public class BedrockInventoryTransactionTranslator extends PacketTranslator<Inve
             }
         }
         // Check if the player is interacting with a block
-        if (!session.isSneaking()) {
-            if (BlockRegistries.INTERACTIVE.get().get(blockState)) {
-                return false;
-            }
-
-            boolean mayBuild = session.getGameMode() == GameMode.SURVIVAL || session.getGameMode() == GameMode.CREATIVE;
-            if (mayBuild && BlockRegistries.INTERACTIVE_MAY_BUILD.get().get(blockState)) {
-                return false;
-            }
+        if (!session.isSneaking() && isInteractive(session, blockState)) {
+            return false;
         }
 
         session.useItem(Hand.MAIN_HAND, useTouchRotation);
         return true;
+    }
+
+    private static boolean isInteractive(GeyserSession session, int blockState) {
+        if (BlockRegistries.INTERACTIVE.get().get(blockState)) {
+            return true;
+        }
+
+        boolean mayBuild = session.getGameMode() == GameMode.SURVIVAL || session.getGameMode() == GameMode.CREATIVE;
+        return mayBuild && BlockRegistries.INTERACTIVE_MAY_BUILD.get().get(blockState);
+    }
+
+    private static boolean shouldSneakToTransform(GeyserSession session, BlockState blockState) {
+        if (session.isSneaking()) {
+            return false;
+        }
+
+        PlayerInventory inventory = session.getPlayerInventory();
+        if (!inventory.getItemInHand().has(DataComponentTypes.BLOCK_TRANSFORMER) ||
+                !inventory.getOffhand().has(DataComponentTypes.BLOCKS_ATTACKS)) {
+            return false;
+        }
+
+        return !isInteractive(session, blockState.javaId());
     }
 
     /*
