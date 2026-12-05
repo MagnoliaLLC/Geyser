@@ -46,6 +46,6 @@ public class JavaPingTranslator extends PacketTranslator<ClientboundPingPacket> 
         }
 
         // ClientboundPingPacket are sent in sync, hence we ensure they're sent in the event loop
-        session.sendNetworkLatencyStackPacket(id, true, () -> session.sendDownstreamPacket(new ServerboundPongPacket(id)));
+        session.sendNetworkLatencyStackPacket(true, () -> session.sendDownstreamPacket(new ServerboundPongPacket(id)));
     }
 }

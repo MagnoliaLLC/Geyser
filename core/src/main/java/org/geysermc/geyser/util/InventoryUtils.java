@@ -88,13 +88,6 @@ public class InventoryUtils {
     public static final ItemStack REFRESH_ITEM = new ItemStack(1, 127, new DataComponents(new HashMap<>()));
 
     /**
-     * An arbitrary, negative long used to delay the opening of virtual inventories until the client is
-     * likely ready for it. The {@link org.geysermc.geyser.translator.protocol.bedrock.BedrockNetworkStackLatencyTranslator}
-     * will then call {@link #openPendingInventory(GeyserSession)}, which would finish opening the inventory.
-     */
-    public static final long MAGIC_VIRTUAL_INVENTORY_HACK = -9876543210L;
-
-    /**
      * The main entrypoint to open an inventory. It will mark inventories as pending when the client isn't ready to
      * open the new inventory yet.
      *
@@ -520,7 +513,7 @@ public class InventoryUtils {
     }
 
     public static void scheduleInventoryOpen(GeyserSession session) {
-        session.sendNetworkLatencyStackPacket(MAGIC_VIRTUAL_INVENTORY_HACK, true, () -> {
+        session.sendNetworkLatencyStackPacket(true, () -> {
             if (session.getPendingOrCurrentBedrockInventoryId() != -1) {
                 InventoryUtils.openPendingInventory(session);
             }

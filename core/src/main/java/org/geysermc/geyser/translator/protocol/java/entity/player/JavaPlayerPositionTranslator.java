@@ -203,9 +203,21 @@ public class JavaPlayerPositionTranslator extends PacketTranslator<ClientboundPl
         // So, the ultimate solution here, add a counter for server switches and compare the original counter ID when the ping packet was sent,
         // to when it was answered (in the lambda). If it's the same, gucci, else drop it entirely
         int serverSwitchCount = session.getReconfigCount();
-        session.sendNetworkLatencyStackPacket(id, true, () -> {
+
+        // See https://github.com/GeyserMC/Geyser/issues/6954 - the backend only accepts the latest teleport, and while this accept waits
+        // for the client, a newer teleport may arrive. Sending the older accept anyway does nothing on a modern backend, but its position is
+        // stale by then, and a backend that reads the accept as a movement (one behind ViaVersion, for one) moves the player back to it.
+        // So only the latest teleport's accept is sent; it is the only one the backend is waiting for
+        int teleportCount = session.getTeleportCount() + 1;
+        session.setTeleportCount(teleportCount);
+
+        session.sendNetworkLatencyStackPacket(true, () -> {
             if (serverSwitchCount != session.getReconfigCount()) {
                 session.getGeyser().getLogger().debug("Dropping outdated teleport accept packet (" + id + ")");
+                return;
+            }
+            if (teleportCount != session.getTeleportCount()) {
+                session.getGeyser().getLogger().debug("Dropping superseded teleport accept packet (" + id + ")");
                 return;
             }
             session.sendDownstreamGamePacket(teleportConfirmPacket);
