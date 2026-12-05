@@ -182,6 +182,7 @@ import org.geysermc.geyser.session.cache.EntityCache;
 import org.geysermc.geyser.session.cache.EntityEffectCache;
 import org.geysermc.geyser.session.cache.FormCache;
 import org.geysermc.geyser.session.cache.InputCache;
+import org.geysermc.geyser.session.cache.LatencyPingCache;
 import org.geysermc.geyser.session.cache.LodestoneCache;
 import org.geysermc.geyser.session.cache.PistonCache;
 import org.geysermc.geyser.session.cache.PreferencesCache;
@@ -256,12 +257,10 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Queue;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
-import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
@@ -819,10 +818,9 @@ public class GeyserSession implements GeyserConnection, GeyserCommandSource, Jav
     private ScheduledFuture<?> mountVehicleScheduledFuture = null;
 
     /**
-     * A cache of IDs from ClientboundKeepAlivePackets or ClientboundPingPacket that have been sent to the Bedrock client, but haven't been returned to the server.
-     * Only used if {@link GeyserConfig.GameplayConfig#forwardPlayerPing()} is enabled.
+     * Callbacks waiting on the Bedrock client to answer a latency ping (see {@link #sendNetworkLatencyStackPacket(boolean, Runnable)}).
      */
-    private final Queue<Runnable> latencyPingCache = new ConcurrentLinkedQueue<>();
+    private final LatencyPingCache latencyPingCache;
 
     /**
      * Counter for server switches (incremented in {@link org.geysermc.geyser.translator.protocol.java.JavaStartConfigurationTranslator})
@@ -832,6 +830,14 @@ public class GeyserSession implements GeyserConnection, GeyserCommandSource, Jav
      */
     @Setter
     private int reconfigCount;
+
+    /**
+     * Counter for teleports translated (incremented in {@link org.geysermc.geyser.translator.protocol.java.entity.player.JavaPlayerPositionTranslator}).
+     * A teleport accept waits for a latency ping, so this tells it whether a newer teleport arrived meanwhile:
+     * the backend only accepts the latest, and a stale accept carries a stale position. Only touched on the event loop.
+     */
+    @Setter
+    private int teleportCount;
 
     /**
      * Queued packets to be sent immediately at the end of each tick.
@@ -896,6 +902,7 @@ public class GeyserSession implements GeyserConnection, GeyserCommandSource, Jav
         this.entityCache = new EntityCache(this);
         this.effectCache = new EntityEffectCache();
         this.formCache = new FormCache(this);
+        this.latencyPingCache = new LatencyPingCache(geyser.getLogger());
         this.inputCache = new InputCache(this);
         this.lodestoneCache = new LodestoneCache();
         this.pistonCache = new PistonCache(this);
@@ -2786,16 +2793,29 @@ public class GeyserSession implements GeyserConnection, GeyserCommandSource, Jav
         sendUpstreamPacket(packet);
     }
 
+    /**
+     * Sends the client a latency ping and runs {@code runnable} once it answers, which proves it has processed every packet sent before the ping.
+     *
+     * @param ensureEventLoop whether to run {@code runnable} on the session's event loop rather than the network thread the answer arrives on
+     * @param runnable what to run once the client answers
+     */
+    public void sendNetworkLatencyStackPacket(boolean ensureEventLoop, Runnable runnable) {
+        Runnable callback = ensureEventLoop ? () -> ensureInEventLoop(runnable) : runnable;
+        latencyPingCache.send(callback, stamp -> {
+            NetworkStackLatencyPacket latencyPacket = new NetworkStackLatencyPacket();
+            latencyPacket.setFromServer(true);
+            latencyPacket.setTimestamp(stamp);
+            sendUpstreamPacket(latencyPacket);
+        });
+    }
+
+    /**
+     * @deprecated the ping carries a stamp of Geyser's own, so an answer finds its callback; {@code timestamp} is not sent.
+     * Use {@link #sendNetworkLatencyStackPacket(boolean, Runnable)}.
+     */
+    @Deprecated
     public void sendNetworkLatencyStackPacket(long timestamp, boolean ensureEventLoop, Runnable runnable) {
-        NetworkStackLatencyPacket latencyPacket = new NetworkStackLatencyPacket();
-        latencyPacket.setFromServer(true);
-        latencyPacket.setTimestamp(timestamp);
-        if (ensureEventLoop) {
-            latencyPingCache.add(() -> ensureInEventLoop(runnable));
-        } else {
-            latencyPingCache.add(runnable);
-        }
-        sendUpstreamPacket(latencyPacket);
+        sendNetworkLatencyStackPacket(ensureEventLoop, runnable);
     }
 
     @Override
