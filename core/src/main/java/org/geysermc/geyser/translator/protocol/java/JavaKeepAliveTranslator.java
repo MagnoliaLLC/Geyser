@@ -45,6 +45,6 @@ public class JavaKeepAliveTranslator extends PacketTranslator<ClientboundKeepAli
 
         final long javaId = packet.getPingId();
         // ClientboundKeepAlivePacket's are async, hence we won't add additional delay ensuring it's sent in the event loop would add
-        session.sendNetworkLatencyStackPacket(javaId, false, () -> session.sendDownstreamPacket(new ServerboundKeepAlivePacket(javaId)));
+        session.sendNetworkLatencyStackPacket(false, () -> session.sendDownstreamPacket(new ServerboundKeepAlivePacket(javaId)));
     }
 }

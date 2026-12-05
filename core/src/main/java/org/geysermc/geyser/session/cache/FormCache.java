@@ -47,11 +47,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 @RequiredArgsConstructor
 public class FormCache {
     /**
-     * The magnitude of this doesn't actually matter, but it must be negative so that
-     * BedrockNetworkStackLatencyTranslator can detect the hack.
-     */
-    private static final long MAGIC_FORM_IMAGE_HACK_TIMESTAMP = -1234567890L;
-    /**
      * Shortest intervals between settings form builds and container close resends
      */
     private static final long SETTINGS_REQUEST_COOLDOWN_MILLIS = 1000;
@@ -98,7 +93,7 @@ public class FormCache {
         if (form instanceof SimpleForm) {
             // Two delays:
             // First, 500ms, before we send the network stack latency packet
-            session.scheduleInEventLoop(() -> session.sendNetworkLatencyStackPacket(MAGIC_FORM_IMAGE_HACK_TIMESTAMP, false, () -> {
+            session.scheduleInEventLoop(() -> session.sendNetworkLatencyStackPacket(false, () -> {
                     // Then, wait 500ms after we receive the response, then update attributes to get the image to show
                     session.scheduleInEventLoop(() -> {
                         // Hack to fix the url image loading bug
