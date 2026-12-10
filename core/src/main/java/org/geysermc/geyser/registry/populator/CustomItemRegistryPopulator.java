@@ -630,6 +630,13 @@ public class CustomItemRegistryPopulator {
             itemProperties.putInt("frame_count", 3);
         }
 
+        // Use the animation of vanilla's bow or crossbow, which Bedrock reads for its ranged item handling (such as the touch crosshair)
+        Consumable.ItemUseAnimation animation = chargeable.chargeOnDraw() ? Consumable.ItemUseAnimation.CROSSBOW : Consumable.ItemUseAnimation.BOW;
+        itemProperties.putInt("use_animation", BEDROCK_ANIMATIONS.get(animation));
+        componentBuilder.putCompound("minecraft:use_animation", NbtMap.builder()
+            .putString("value", chargeable.chargeOnDraw() ? "crossbow" : "bow")
+            .build());
+
         componentBuilder.putCompound("minecraft:shooter", NbtMap.builder()
             .putList("ammunition", NbtType.COMPOUND, chargeable.ammunition().stream()
                 .map(ammunition ->
